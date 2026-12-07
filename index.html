@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="bn" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>संस्कृत-नेट साधना | UGC NET-JRF-SET (Code 25)</title>
+
+  <!-- Google Fonts: Crisp Devanagari & Bengali -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS via CDN (Lightweight, zero build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans Bengali"', '"Noto Sans Devanagari"', 'system-ui', 'sans-serif'],
+            devanagari: ['"Noto Sans Devanagari"', '"Noto Sans Bengali"', 'serif']
+          },
+          colors: {
+            saffron: { 50: '#fff8ed', 100: '#ffefd4', 500: '#e06d1b', 600: '#c7540f', 700: '#a33f0d' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Noto Sans Bengali', 'Noto Sans Devanagari', sans-serif; }
+    .sanskrit-text { font-family: 'Noto Sans Devanagari', serif; line-height: 1.75; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.45); border-radius: 999px; }
+    @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    .skeleton { background: linear-gradient(90deg, rgba(156,163,175,0.15) 25%, rgba(156,163,175,0.3) 50%, rgba(156,163,175,0.15) 75%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; }
+    /* ===== Clean A4 PDF / Print Stylesheet ===== */
+    @media print {
+      @page {
+        size: A4;
+        margin: 14mm 12mm;
+      }
+      html, body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body > *:not(#printArea) {
+        display: none !important;
+      }
+      #printArea {
+        display: block !important;
+        width: 100% !important;
+        color: #0f172a !important;
+        font-family: 'Noto Sans Bengali', 'Noto Sans Devanagari', sans-serif;
+      }
+      .print-avoid-break {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .print-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+        margin-top: 6px;
+      }
+      .print-table th, .print-table td {
+        border: 1px solid #cbd5e1;
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+      .print-table th {
+        background-color: #f1f5f9 !important;
+        font-weight: 700;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200">
+
+  <!-- Top Navbar -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <button id="btnToggleSidebar" class="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-lg bg-gradient-to-br from-saffron-500 to-amber-600 text-white font-bold flex items-center justify-center sanskrit-text text-lg shadow-sm">ॐ</span>
+          <div>
+            <h1 class="font-bold text-sm sm:text-base leading-tight sanskrit-text text-slate-900 dark:text-white">संस्कृत-नेट साधना</h1>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-none">UGC NET-JRF & WB SET (Code 25)</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Tabs (Desktop) -->
+      <nav class="hidden md:flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1" id="desktopNav">
+        <button data-tab="study" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">গভীর পাঠ</button>
+        <button data-tab="mcq" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">অফুরন্ত MCQ</button>
+        <button data-tab="cbt" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">NTA মক টেস্ট</button>
+        <button data-tab="analytics" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">অ্যানালিটিক্স</button>
+      </nav>
+
+      <!-- Right Controls -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btnLangToggle" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Switch Interface Language">संस्कृतम्</button>
+        <button id="btnThemeToggle" class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Toggle Dark Mode">
+          <span id="themeIcon">🌙</span>
+        </button>
+        <button id="btnOpenSettings" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
+          <span class="hidden sm:inline" data-i18n="settings">API সেটিংস</span>
+          <span class="sm:hidden">⚙️</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Mode Tabs -->
+    <div class="md:hidden flex border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 gap-1 overflow-x-auto">
+      <button data-tab="study" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">গভীর পাঠ</button>
+      <button data-tab="mcq" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">অফুরন্ত MCQ</button>
+      <button data-tab="cbt" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">NTA মক</button>
+      <button data-tab="analytics" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">অ্যানালিটিক্স</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 max-w-[1600px] w-full mx-auto flex relative">
+
+    <!-- Sidebar Overlay (Mobile) -->
+    <div id="sidebarOverlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+    <!-- Collapsible Syllabus Sidebar -->
+    <aside id="sidebar" class="fixed lg:sticky top-14 left-0 z-40 h-[calc(100vh-3.5rem)] w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="p-3 border-b border-slate-200 dark:border-slate-800">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400" data-i18n="syllabus_tree">সম্পূর্ণ সিলেবাস (১০ ইউনিট)</h2>
+          <span id="sidebarSolvedBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-saffron-100 dark:bg-saffron-700/30 text-saffron-700 dark:text-amber-300 font-semibold">0 প্রশ্ন</span>
+        </div>
+        <input id="syllabusSearch" type="text" placeholder="সিলেবাস খুঁজুন (যেমন: কারক, উপনিষদ)..." class="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-saffron-500 focus:bg-white dark:focus:bg-slate-950 outline-none" />
+      </div>
+      <div id="syllabusTree" class="flex-1 overflow-y-auto custom-scroll p-2 space-y-1.5">
+        <!-- Populated dynamically from syllabus.json -->
+      </div>
+    </aside>
+
+    <!-- Main Dynamic View Area -->
+    <main class="flex-1 min-w-0 p-3 sm:p-6 overflow-y-auto">
+
+      <!-- CORS / Load Warning Banner (Hidden unless needed) -->
+      <div id="corsWarning" class="hidden mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-sm text-amber-900 dark:text-amber-200">
+        <strong>সতর্কতা:</strong> <code>syllabus.json</code> লোড হয়নি। সরাসরি ডাবল-ক্লিক (<code>file://</code>) করলে ব্রাউজার নিরাপত্তা কারণে JSON আটকে দেয়। অনুগ্রহ করে <strong>VS Code Live Server</strong>, <code>python -m http.server</code> অথবা <strong>GitHub Pages / Netlify</strong>-এ চালান।
+      </div>
+
+      <!-- Current Topic Breadcrumb Bar -->
+      <div id="topicHeaderBar" class="mb-5 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span id="activeUnitBadge" class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-saffron-100 dark:bg-amber-900/40 text-saffron-700 dark:text-amber-300 mb-1">Unit 2</span>
+          <h2 id="activeSubunitTitle" class="text-base sm:text-lg font-bold sanskrit-text text-slate-900 dark:text-white">সিলেবাস থেকে একটি উপবিভাগ নির্বাচন করুন</h2>
+          <p id="activeSubunitBn" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnQuickNotes" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-saffron-500 hover:bg-saffron-600 text-white shadow-sm transition">📖 গভীর নোটস তৈরি করুন</button>
+          <button id="btnQuickMcq" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 transition">⚡ কঠিন MCQ অভ্যাস</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: DEEP STUDY MODE -->
+      <section id="tab-study" class="tab-panel space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-700 dark:text-slate-300" data-i18n="deep_study_title">गहन अध्ययन / গভীর পাঠ ও তুলনামূলক ছক</h3>
+          <div class="flex gap-2">
+            <button id="btnRegenerateNotes" <button id="btnPrintNotes" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+  🖨️ PDF ডাউনলোড / প্রিন্ট
+</button>
+class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">🔄 নতুন করে গভীর নোটস (AI)</button>
+          </div>
+        </div>
+        <div id="studyNotesContainer" class="space-y-4">
+          <!-- Rendered Study Notes -->
+        </div>
+      </section>
+
+      <!-- TAB 2: INFINITE TOUGH MCQ ENGINE -->
+      <section id="tab-mcq" class="tab-panel hidden space-y-4">
+        <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">কঠিনতা (Difficulty)</label>
+              <select id="mcqDifficulty" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="JRF" selected>JRF Standard (উচ্চমান)</option>
+                <option value="Extreme">Extreme Scholarly (কঠিনতম)</option>
+                <option value="NET">NET / WB SET (মধ্যম-উচ্চ)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">প্রশ্নের ধরন (Pattern)</label>
+              <select id="mcqPattern" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="MIXED">মিশ্র NTA প্যাটান (সব রকম)</option>
+                <option value="Assertion-Reason">অভিকথন-তর্ক (A & R)</option>
+                <option value="Match List">সুমেলনম্ (Match List)</option>
+                <option value="Statement I & II">কথনম্-I ও কথনম্-II</option>
+                <option value="Chronological">কালক্রম / ক্রমনির্ধারণ</option>
+                <option value="Multi-Statement">বহুবিকল্প সংযোজন (A ও C)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">প্রশ্ন সংখ্যা</label>
+              <select id="mcqCount" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="5" selected>৫টি নতুন প্রশ্ন</option>
+                <option value="8">৮টি নতুন প্রশ্ন</option>
+                <option value="10">১০টি নতুন প্রশ্ন</option>
+              </select>
+            </div>
+            <div class="flex items-end">
+              <button id="btnGenerateMcq" class="w-full py-2 px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-saffron-500 to-amber-600 text-white hover:opacity-95 shadow-sm transition">
+                ✨ অফুরন্ত প্রশ্ন তৈরি করুন
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <div class="flex items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" id="chkBookmarkedOnly" class="rounded accent-saffron-500" />
+                <span>শুধু বুকমার্ক করা প্রশ্ন দেখুন</span>
+              </label>
+              <span id="memoryBufferBadge" class="text-slate-500 dark:text-slate-400">মেমোরি বাফার: ০টি টপিক এড়িয়ে চলছে</span>
+            </div>
+            <button id="btnWeakDrillFromMcq" <button id="btnPrintBookmarks" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+  🖨️ বুকমার্ক PDF ডাউনলোড
+</button>
+class="text-rose-600 dark:text-rose-400 font-semibold hover:underline">🎯 দুর্বল বিষয়ের ড্রিল (Weak Area Drill)</button>
+          </div>
+        </div>
+
+        <div id="mcqFeedContainer" class="space-y-4">
+          <!-- MCQ Cards Rendered Here -->
+        </div>
+      </section>
+
+      <!-- TAB 3: NTA CBT MOCK TEST SIMULATOR -->
+      <section id="tab-cbt" class="tab-panel hidden space-y-4">
+        <!-- CBT Setup Panel -->
+        <div id="cbtSetupPanel" class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm max-w-2xl mx-auto space-y-4">
+          <div class="text-center">
+            <span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 mb-2">NTA CBT Exam Simulator</span>
+            <h3 class="text-xl font-bold">বাস্তবসম্মত কম্পিউটার-বেসড মক টেস্ট</h3>
+            <p class="text-xs text-slate-500 mt-1">টাইমার, কালার-কোডেড কোয়েশ্চেন প্যালেট ও ইউনিট-ভিত্তিক স্কোর বিশ্লেষণসহ</p>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block font-semibold mb-1">পরীক্ষার পরিধি (Scope)</label>
+              <select id="cbtScope" class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="current_unit">বর্তমান নির্বাচিত ইউনিট</option>
+                <option value="full_syllabus">সম্পূর্ণ সিলেবাস (১০ ইউনিট মিশ্র)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">প্রশ্ন ও সময়</label>
+              <select id="cbtLength" class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="5">৫টি প্রশ্ন (১০ মিনিট - কুইক টেস্ট)</option>
+                <option value="10" selected>১০টি প্রশ্ন (২০ মিনিট)</option>
+                <option value="20">২০টি প্রশ্ন (৩৫ মিনিট)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2 text-xs p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+            <input type="checkbox" id="cbtNegativeMarking" class="rounded accent-saffron-500" />
+            <span>নেগেটিভ মার্কিং চালু করুন (-০.৫০ প্রতি ভুল উত্তরে, বিভিন্ন SET/PSC পরীক্ষার জন্য; UGC NET-এ সাধারণত বন্ধ থাকে)</span>
+          </label>
+
+          <button id="btnStartCbt" class="w-full py-3 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-700 text-white shadow transition">
+            🚀 NTA মক টেস্ট শুরু করুন
+          </button>
+        </div>
+
+        <!-- Active CBT Exam Interface -->
+        <div id="cbtActivePanel" class="hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-slate-900 text-white">
+            <div class="flex items-center gap-3">
+              <span class="font-bold text-sm sanskrit-text">NTA Sanskrit CBT</span>
+              <span id="cbtProgressText" class="text-xs px-2 py-0.5 rounded bg-slate-700">Q 1 / 10</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="text-sm font-mono font-bold text-amber-400">⏱ <span id="cbtTimerDisplay">20:00</span></span>
+              <button id="btnSubmitCbt" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500">পরীক্ষা জমা দিন</button>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <!-- Left: Question Box -->
+            <div class="lg:col-span-8 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between min-h-[420px]">
+              <div id="cbtQuestionBody" class="space-y-4"></div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-5 mt-6 border-t border-slate-200 dark:border-slate-800">
+                <div class="flex gap-2">
+                  <button id="btnCbtClear" class="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">উত্তর মুছুন</button>
+                  <button id="btnCbtMarkReview" class="px-3 py-2 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white">রিভিউ চিহ্নিত ও পরের প্রশ্ন</button>
+                </div>
+                <div class="flex gap-2">
+                  <button id="btnCbtPrev" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800">পূর্ববর্তী</button>
+                  <button id="btnCbtSaveNext" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white">সেভ ও পরবর্তী ➔</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: NTA Palette -->
+            <div class="lg:col-span-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Question Palette</h4>
+              <div id="cbtPaletteGrid" class="grid grid-cols-5 gap-2"></div>
+              <div class="grid grid-cols-2 gap-2 text-[11px] pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-emerald-500 inline-block"></span> Answered</div>
+                <div class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-rose-500 inline-block"></span> Not Answered</div>
+                <div class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-600 inline-block"></span> Marked for Review</div>
+                <div class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-slate-200 dark:bg-slate-700 inline-block"></span> Not Visited</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CBT Result Panel -->
+        <div id="cbtResultPanel" class="hidden space-y-4"></div>
+      </section>
+
+      <!-- TAB 4: ANALYTICS & WEAK AREA DRILL -->
+      <section id="tab-analytics" class="tab-panel hidden space-y-5">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="analyticsSummaryCards"></div>
+
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-base">ইউনিট-ভিত্তিক দক্ষতা ও দুর্বল জায়গা</h3>
+              <p class="text-xs text-slate-500">যে উপবিভাগগুলোতে আপনার স্কোর ৬০%-এর নিচে, সেগুলোর জন্য স্বয়ংক্রিয় ড্রিল চালু করুন।</p>
+            </div>
+            <button id="btnWeakAreaDrill" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm">
+              🎯 Weak Area Drill শুরু করুন
+            </button>
+          </div>
+          <div id="unitMasteryBars" class="space-y-3"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Settings Modal (Gemini API Key & Data Management) -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+        <h3 class="font-bold text-base">⚙️ AI অটোমেশন ও সেটিংস</h3>
+        <button id="btnCloseSettings" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">Gemini API Key (বিনামূল্যে Google AI Studio থেকে নিন)</label>
+          <input id="inputApiKey" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono" />
+          <p class="text-[11px] text-slate-500 mt-1">আপনার API Key কেবল আপনার ব্রাউজারের <code>localStorage</code>-এ সুরক্ষিত থাকবে, কোনো সার্ভারে পাঠানো হবে না।</p>
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">AI মডেল নির্বাচন</label>
+          <select id="selectAiModel" class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (দ্রুততম ও ফ্রি কোটার জন্য সেরা)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (অত্যন্ত গভীর শাস্ত্রীয় বিশ্লেষণ)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+        <button id="btnResetProgress" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">প্রগতি রিসেট করুন</button>
+        <button id="btnSaveSettings" class="px-4 py-2 rounded-lg text-xs font-bold bg-saffron-500 hover:bg-saffron-600 text-white">সেভ করুন</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-xl"></div>
+  <!-- Dedicated Print-to-PDF Render Area (Hidden on screen) -->
+  <div id="printArea" class="hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+
+
