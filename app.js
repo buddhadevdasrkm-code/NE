@@ -202,6 +202,10 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if (saved) state = { ...state, ...saved, stats: { ...state.stats, ...(saved.stats || {}) } };
+      // পুরনো বা অচল মডেল (যেমন gemini-3.8-flash) সেভ থাকলে স্বয়ংক্রিয়ভাবে gemini-2.5-flash-এ আপগ্রেড করা
+      if (!state.model || state.model === 'gemini-3.8-flash') {
+        state.model = 'gemini-2.5-flash';
+      }
     } catch (e) {
       console.warn('State restore skipped:', e);
     }
@@ -1308,7 +1312,9 @@ Rules:
 
   function openSettingsModal() {
     $('inputApiKey').value = state.apiKey;
-    $('selectAiModel').value = state.model;
+    const modelSelect = $('selectAiModel');
+    const hasOption = Array.from(modelSelect.options).some((opt) => opt.value === state.model);
+    modelSelect.value = hasOption ? state.model : 'gemini-2.5-flash';
     $('settingsModal').classList.remove('hidden');
     $('settingsModal').classList.add('flex');
   }
@@ -1378,6 +1384,10 @@ Rules:
 
     $('btnOpenSettings').addEventListener('click', openSettingsModal);
     $('btnCloseSettings').addEventListener('click', closeSettingsModal);
+    $('btnResetQuotaLock')?.addEventListener('click', () => {
+      resetQuotaShield();
+      showToast('সব মডেলের কোটা বিরতি লক রিসেট করা হয়েছে!', 3200);
+    });
     $('btnSaveSettings').addEventListener('click', () => {
       const newKey = $('inputApiKey').value.trim();
       const keyChanged = newKey !== state.apiKey;
