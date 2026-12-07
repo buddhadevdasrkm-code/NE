@@ -24,7 +24,7 @@
   // Persistent Application State
   let state = {
     apiKey: '',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.8-flash',
     lang: 'bn',
     theme: 'light',
     activeTab: 'study',
