@@ -2,6 +2,22 @@
   'use strict';
 
   const STORAGE_KEY = 'sanskrit_net_sadhana_v1';
+  const QUOTA_STORAGE_KEY = 'sanskrit_net_quota_shield_v1';
+
+  // অগ্রাধিকার অনুযায়ী ফলব্যাক মডেলের তালিকা (একটির ফ্রি কোটা শেষ হলে পরেরটি স্বয়ংক্রিয়ভাবে চলবে)
+  const FALLBACK_MODELS = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite'
+  ];
+
+  // প্রতিটি (Key + Model) কম্বিনেশনের ব্লকড সময় এবং কুলডাউন ট্র্যাক করার স্টেট
+  let quotaShield = {
+    blockedMap: {},       // { "keyIdx::modelName": unblockTimestampMs }
+    lastCallAt: 0,        // দ্রুত ডাবল-ক্লিক ঠেকানোর টাইমস্ট্যাম্প
+    cooldownMs: 2500      // ২.৫ সেকেন্ড ন্যূনতম কুলডাউন
+  };
 
   // Interface Localization (Bengali / Sanskrit)
   const I18N = {
@@ -24,7 +40,7 @@
   // Persistent Application State
   let state = {
     apiKey: '',
-    model: 'gemini-3.8-flash',
+    model: 'gemini-2.5-flash', // স্থিতিশীল ও উচ্চতর ফ্রি কোটার ডিফল্ট মডেল
     lang: 'bn',
     theme: 'light',
     activeTab: 'study',
@@ -67,12 +83,119 @@
       .replace(/"/g, '&quot;');
   }
 
-  function showToast(msg, duration = 3200) {
+  function showToast(msg, duration = 3800) {
     const box = $('toastBox');
+    if (!box) return;
     box.textContent = msg;
     box.classList.remove('hidden');
     clearTimeout(box._timer);
     box._timer = setTimeout(() => box.classList.add('hidden'), duration);
+  }
+
+  // confirm() ছাড়াই নিরাপদ দুই-ক্লিক নিশ্চিতকরণ হেল্পার
+  function isDoubleClickConfirmed(buttonEl, warningMsg) {
+    if (!buttonEl) return true;
+    const now = Date.now();
+    const armedUntil = Number(buttonEl.dataset.confirmUntil || 0);
+    if (armedUntil > now) {
+      delete buttonEl.dataset.confirmUntil;
+      return true;
+    }
+    buttonEl.dataset.confirmUntil = String(now + 4500);
+    showToast(warningMsg, 4000);
+    return false;
+  }
+
+  // ==================== কোটা সুরক্ষা হেল্পার ফাংশনসমূহ ====================
+
+  /**
+   * LocalStorage থেকে কোন কোন মডেলের কোটা সাময়িকভাবে ব্লক আছে তা লোড করে
+   */
+  function loadQuotaShield() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(QUOTA_STORAGE_KEY));
+      if (saved && saved.blockedMap) {
+        const now = Date.now();
+        const activeBlocks = {};
+        // যেসব মডেলের বিরতির সময় শেষ হয়ে গেছে সেগুলো বাদ দেওয়া হচ্ছে
+        Object.entries(saved.blockedMap).forEach(([k, unblockAt]) => {
+          if (unblockAt > now) activeBlocks[k] = unblockAt;
+        });
+        quotaShield.blockedMap = activeBlocks;
+      }
+    } catch (e) {
+      quotaShield.blockedMap = {};
+    }
+  }
+
+  function saveQuotaShield() {
+    try {
+      localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify({
+        blockedMap: quotaShield.blockedMap
+      }));
+    } catch (e) {
+      console.warn('Quota state save skipped:', e);
+    }
+  }
+
+  function resetQuotaShield() {
+    quotaShield.blockedMap = {};
+    try {
+      localStorage.removeItem(QUOTA_STORAGE_KEY);
+    } catch (e) {}
+  }
+
+  /**
+   * গুগলের 429 এরর মেসেজ (যেমন: "Please retry in 17h55m22.44s.") থেকে সেকেন্ড বের করে
+   */
+  function parseRetrySeconds(errorMessage = '') {
+    const match = String(errorMessage).match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+    if (match && (match[1] || match[2] || match[3])) {
+      const hours = parseInt(match[1] || '0', 10);
+      const mins = parseInt(match[2] || '0', 10);
+      const secs = Math.ceil(parseFloat(match[3] || '0'));
+      return Math.max(10, (hours * 3600) + (mins * 60) + secs);
+    }
+    return 3600; // সময় উল্লেখ না থাকলে ডিফল্ট ১ ঘণ্টা
+  }
+
+  /**
+   * সেকেন্ডকে সহজ বাংলা সময়ে রূপান্তর করে (উদাহরণ: ১৭ ঘণ্টা ৫৫ মিনিট)
+   */
+  function formatBengaliDuration(totalSeconds) {
+    const sec = Math.max(1, Math.ceil(totalSeconds));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const parts = [];
+    if (h > 0) parts.push(`${h} ঘণ্টা`);
+    if (m > 0) parts.push(`${m} মিনিট`);
+    if (h === 0 && s > 0) parts.push(`${s} সেকেন্ড`);
+    return parts.join(' ') || 'কয়েক সেকেন্ড';
+  }
+
+  /**
+   * ব্যবহারকারীর দেওয়া API Key স্ট্রিং থেকে একাধিক Key আলাদা করে (কমা দিয়ে দেওয়া থাকলে)
+   */
+  function getApiKeysList() {
+    return String(state.apiKey || '')
+      .split(/[\n,]+/)
+      .map((k) => k.trim())
+      .filter((k) => k.length > 10);
+  }
+
+  /**
+   * বর্তমান সিলেক্ট করা মডেল প্রথমে রেখে ডুপ্লিকেটমুক্ত ফলব্যাক চেইন তৈরি করে
+   */
+  function getOrderedModelList() {
+    const list = [];
+    if (state.model && state.model.trim()) {
+      list.push(state.model.trim());
+    }
+    FALLBACK_MODELS.forEach((m) => {
+      if (!list.includes(m)) list.push(m);
+    });
+    return list;
   }
 
   function loadState() {
@@ -82,11 +205,12 @@
     } catch (e) {
       console.warn('State restore skipped:', e);
     }
+    loadQuotaShield();
   }
 
   function saveState() {
     try {
-      // Keep generated MCQ cache lightweight (max 120 latest + bookmarked)
+      // Keep generated MCQ cache lightweight (max 100 latest + bookmarked)
       const bookmarkedSet = new Set(state.bookmarks);
       const trimmed = state.generatedMcqs.filter((q, idx) => idx < 100 || bookmarkedSet.has(q.id));
       const toSave = { ...state, generatedMcqs: trimmed };
@@ -117,7 +241,7 @@
 
   function updateHeaderBadges() {
     const dot = $('apiStatusDot');
-    if (state.apiKey && state.apiKey.trim().length > 10) {
+    if (getApiKeysList().length > 0) {
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-rose-500';
@@ -215,14 +339,27 @@
     $('activeSubunitBn').textContent = subunit.title_bn;
   }
 
-  // ==================== GEMINI AI CONNECTOR ====================
+  // ==================== GEMINI AI CONNECTOR (429 কোটা সুরক্ষাসহ) ====================
   async function callGeminiAPI(promptText, expectJson = true) {
-    if (!state.apiKey || state.apiKey.trim().length < 10) {
+    const apiKeys = getApiKeysList();
+    if (apiKeys.length === 0) {
       openSettingsModal();
       throw new Error('অটোমেশনের জন্য অনুগ্রহ করে সেটিংসে আপনার ফ্রি Gemini API Key বসান।');
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.model)}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
+    // ১. কুলডাউন চেক (ভুল করে পরপর একাধিক ক্লিক করে কোটা নষ্ট হওয়া আটকায়)
+    const elapsed = Date.now() - quotaShield.lastCallAt;
+    if (elapsed < quotaShield.cooldownMs) {
+      const waitSec = Math.ceil((quotaShield.cooldownMs - elapsed) / 1000);
+      throw new Error(`কোটা সুরক্ষার জন্য ${waitSec} সেকেন্ড অপেক্ষা করে আবার ক্লিক করুন।`);
+    }
+    quotaShield.lastCallAt = Date.now();
+
+    const candidateModels = getOrderedModelList();
+    const now = Date.now();
+    let shortestWaitSec = Infinity;
+    let sawQuotaError = false;
+    let lastNonQuotaError = null;
 
     const body = {
       contents: [{ role: 'user', parts: [{ text: promptText }] }],
@@ -232,27 +369,116 @@
       }
     };
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
+    // ২. প্রতিটি মডেল ও প্রতিটি API Key পর্যায়ক্রমে চেষ্টা করা (অটোমেটিক ফলব্যাক)
+    for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+      const modelName = candidateModels[mIdx];
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      const msg = errData?.error?.message || `HTTP ${res.status}`;
-      throw new Error(`Gemini API ত্রুটি: ${msg}`);
+      for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+        const key = apiKeys[kIdx];
+        const blockKey = `${kIdx}::${modelName}`;
+
+        // এই (Key + Model) আগে থেকেই 429 ব্লকে থাকলে অযথা রিকোয়েস্ট না পাঠিয়ে স্কিপ করবে
+        const blockedUntil = quotaShield.blockedMap[blockKey] || 0;
+        if (blockedUntil > now) {
+          sawQuotaError = true;
+          const remSec = Math.ceil((blockedUntil - now) / 1000);
+          if (remSec < shortestWaitSec) shortestWaitSec = remSec;
+          continue;
+        }
+
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+
+          const data = await res.json().catch(() => ({}));
+
+          if (!res.ok) {
+            const rawMsg = data?.error?.message || `HTTP ${res.status}`;
+            const lowerMsg = rawMsg.toLowerCase();
+
+            // 429 বা Quota Exceeded ত্রুটি শনাক্তকরণ
+            const isQuotaError =
+              res.status === 429 ||
+              lowerMsg.includes('quota') ||
+              lowerMsg.includes('rate-limit') ||
+              lowerMsg.includes('rate limit') ||
+              lowerMsg.includes('resource_exhausted');
+
+            if (isQuotaError) {
+              sawQuotaError = true;
+              const retrySec = parseRetrySeconds(rawMsg);
+              if (retrySec < shortestWaitSec) shortestWaitSec = retrySec;
+
+              // এই মডেলটিকে নির্দিষ্ট সময়ের জন্য ব্লক লিস্টে সংরক্ষণ করা
+              quotaShield.blockedMap[blockKey] = Date.now() + (retrySec * 1000);
+              saveQuotaShield();
+
+              console.warn(`[QuotaShield] ${modelName} (Key #${kIdx + 1}) এর কোটা শেষ। পরের অপশনে সুইচ হচ্ছে...`);
+              continue; // পরবর্তী Key বা ফলব্যাক মডেলে যাবে
+            }
+
+            // মডেলটি খুঁজে না পাওয়া গেলে বা বন্ধ হয়ে গেলে (404 / 400 model not found) পরের মডেলে সুইচ করবে
+            if (res.status === 404 || lowerMsg.includes('not found') || lowerMsg.includes('not supported')) {
+              console.warn(`[QuotaShield] ${modelName} পাওয়া যায়নি, পরের মডেলে সুইচ হচ্ছে...`);
+              break; // এই মডেলের বাকি Key বাদ দিয়ে পরের মডেলে যাবে
+            }
+
+            // API Key ভুল হলে (400/403 API key invalid)
+            if (res.status === 403 || lowerMsg.includes('api key not valid')) {
+              lastNonQuotaError = 'আপনার দেওয়া API Key-টি সঠিক নয়। অনুগ্রহ করে সেটিংস যাচাই করুন।';
+              continue;
+            }
+
+            lastNonQuotaError = `Gemini API ত্রুটি: ${rawMsg}`;
+            continue;
+          }
+
+          // সফল উত্তর প্রক্রিয়াকরণ
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) {
+            lastNonQuotaError = 'AI থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।';
+            continue;
+          }
+
+          // যদি ফলব্যাক মডেল ব্যবহার করে সফল হয়, তবে ব্যবহারকারীকে জানানো
+          if (modelName !== state.model) {
+            showToast(`⚡ মূল মডেলের কোটা শেষ থাকায় স্বয়ংক্রিয়ভাবে ${modelName} থেকে উত্তর আনা হয়েছে!`, 4200);
+          }
+
+          if (!expectJson) return rawText;
+
+          // JSON মার্কডাউন ফেন্স নিরাপদভাবে পরিষ্কার করে পার্স করা
+          const cleaned = rawText
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/```\s*$/i, '')
+            .trim();
+          return JSON.parse(cleaned);
+
+        } catch (networkOrParseErr) {
+          // JSON পার্সিং বা নেটওয়ার্ক এরর হলে পরের মডেলে চেষ্টা করার সুযোগ দেওয়া
+          console.warn(`[QuotaShield] ${modelName} ব্যর্থ:`, networkOrParseErr);
+          lastNonQuotaError = networkOrParseErr.message || 'নেটওয়ার্ক সংযোগে সমস্যা হয়েছে।';
+        }
+      }
     }
 
-    const data = await res.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) throw new Error('AI থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।');
+    // ৩. সব ফলব্যাক মডেল ও API Key-এর কোটা পূর্ণ হয়ে গেলে পরিষ্কার বাংলা বার্তা দেখানো
+    if (sawQuotaError) {
+      const waitText = Number.isFinite(shortestWaitSec)
+        ? formatBengaliDuration(shortestWaitSec)
+        : 'কিছু সময়';
+      throw new Error(
+        `⏳ আজকের ফ্রি API কোটা পূর্ণ হয়েছে (সব ফলব্যাক মডেল চেষ্টা করা হয়েছে)। অনুগ্রহ করে ${waitText} পর আবার চেষ্টা করুন, অথবা API সেটিংসে নতুন (বা কমা দিয়ে একাধিক) API Key যোগ করুন।`
+      );
+    }
 
-    if (!expectJson) return rawText;
-
-    // Clean potential markdown fences safely
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-    return JSON.parse(cleaned);
+    throw new Error(lastNonQuotaError || 'Gemini API থেকে উত্তর আনতে সমস্যা হয়েছে। ইন্টারনেট ও API Key যাচাই করুন।');
   }
 
   // ==================== DEEP STUDY MODULE ====================
@@ -278,9 +504,9 @@
       container.innerHTML = `
         <div class="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3">
           <div class="text-3xl">📜</div>
-          <h4 class="font-bold text-base">এই উপবিভাগের গভীর নোটস এখনো তৈরি হয়নি</h4>
-          <p class="text-xs text-slate-500 max-w-md mx-auto">নিচের বাটনে ক্লিক করলেই NTA UGC NET-JRF মানদণ্ড অনুযায়ী মূল শ্লোক/সূত্র, তুলনামূলক ছক ও পরীক্ষার সম্ভাব্য ফাঁদসহ গভীর পাঠ তৈরি হয়ে যাবে।</p>
-          <button id="btnInlineGenNote" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-saffron-500 hover:bg-saffron-600 text-white shadow">✨ AI দিয়ে গভীর নোটস তৈরি করুন</button>
+          <h4 class="font-bold text-base">এই উপবিভাগের গভীর নোটস এখনো তৈরি হয়নি</h4>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">নিচের বাটনে ক্লিক করলেই NTA UGC NET-JRF মানদণ্ড অনুযায়ী মূল শ্লোক/সূত্র, তুলনামূলক ছক ও পরীক্ষার সম্ভাব্য ফাঁদসহ গভীর পাঠ তৈরি হয়ে যাবে।</p>
+          <button id="btnInlineGenNote" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-saffron-500 hover:bg-saffron-600 text-white shadow">✨ AI দিয়ে গভীর নোটস তৈরি করুন</button>
         </div>
       `;
       $('btnInlineGenNote')?.addEventListener('click', () => generateDeepNotes(false));
@@ -380,9 +606,9 @@ Include 4-5 key_quotes and 4-6 comparative_table rows. Never fabricate textual c
       state.notesCache[subunit.id] = result;
       saveState();
       renderStudyNotes();
-      showToast('গভীর পাঠ সফলভাবে তৈরি ও সংরক্ষিত হয়েছে!');
+      showToast('গভীর পাঠ সফলভাবে তৈরি ও সংরক্ষিত হয়েছে!');
     } catch (err) {
-      showToast(err.message, 4500);
+      showToast(err.message, 6000);
       renderStudyNotes();
     }
   }
@@ -507,7 +733,7 @@ Rules:
     if (list.length === 0) {
       container.innerHTML = `
         <div class="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
-          <p class="font-bold text-sm">কোনো প্রশ্ন পাওয়া যায়নি</p>
+          <p class="font-bold text-sm">কোনো প্রশ্ন পাওয়া যায়নি</p>
           <p class="text-xs text-slate-500">উপরের "অফুরন্ত প্রশ্ন তৈরি করুন" বাটনে ক্লিক করে নতুন কঠিনতম প্রশ্ন তৈরি করুন।</p>
         </div>
       `;
@@ -606,9 +832,9 @@ Rules:
       saveState();
       $('chkBookmarkedOnly').checked = false;
       renderMcqFeed();
-      showToast(`${fresh.length}টি নতুন কঠিনতম প্রশ্ন তৈরি হয়েছে!`);
+      showToast(`${fresh.length}টি নতুন কঠিনতম প্রশ্ন তৈরি হয়েছে!`);
     } catch (err) {
-      showToast(err.message, 4500);
+      showToast(err.message, 6000);
       renderMcqFeed();
     }
   }
@@ -638,7 +864,7 @@ Rules:
     state.activeSubunitId = weakest.subunit.id;
     updateTopicHeader();
     renderSyllabusTree($('syllabusSearch').value);
-    showToast(`দুর্বলতম বিষয় (${weakest.subunit.title_bn} - ${weakest.pct}%) থেকে ড্রিল তৈরি হচ্ছে...`);
+    showToast(`দুর্বলতম বিষয় (${weakest.subunit.title_bn} - ${weakest.pct}%) থেকে ড্রিল তৈরি হচ্ছে...`);
     $('mcqDifficulty').value = 'Extreme';
     await handleGenerateMcqs();
   }
@@ -648,7 +874,7 @@ Rules:
     const scope = $('cbtScope').value;
     const count = parseInt($('cbtLength').value, 10) || 10;
     const negative = $('cbtNegativeMarking').checked;
-    const { unit, subunit } = getActiveUnitAndSubunit();
+    const { unit } = getActiveUnitAndSubunit();
 
     const btn = $('btnStartCbt');
     btn.disabled = true;
@@ -656,7 +882,7 @@ Rules:
 
     let examQuestions = [];
     try {
-      if (state.apiKey && state.apiKey.trim().length > 10) {
+      if (getApiKeysList().length > 0) {
         const customFocus = scope === 'full_syllabus'
           ? 'Full NTA UGC NET Sanskrit Code 25 Syllabus spanning across Units 1 to 10 (Veda, Darshana, Vyakarana, Sahitya, Kavyashastra, Epigraphy, Dharmashastra).'
           : `Unit ${unit.number}: ${unit.title_sa} (covering multiple sub-units deeply)`;
@@ -671,13 +897,19 @@ Rules:
       } else {
         // Offline fallback using starter questions
         examQuestions = (syllabusData?.starter_mcqs || []).map((q) => ({ ...q, userSelected: null }));
-        showToast('API Key না থাকায় অফলাইন স্টার্টার মক টেস্ট চালু হয়েছে।', 4000);
+        showToast('API Key না থাকায় অফলাইন স্টার্টার মক টেস্ট চালু হয়েছে।', 4000);
       }
     } catch (err) {
-      showToast(err.message, 4500);
-      btn.disabled = false;
-      btn.textContent = '🚀 NTA মক টেস্ট শুরু করুন';
-      return;
+      // কোটা শেষ হলে অফলাইন স্টার্টার প্রশ্ন দিয়ে পরীক্ষা চালানোর সুযোগ
+      if (syllabusData?.starter_mcqs?.length) {
+        examQuestions = syllabusData.starter_mcqs.map((q) => ({ ...q, userSelected: null }));
+        showToast(`${err.message} — তাই আপাতত অফলাইন প্রশ্নপত্র চালু করা হয়েছে।`, 6500);
+      } else {
+        showToast(err.message, 6000);
+        btn.disabled = false;
+        btn.textContent = '🚀 NTA মক টেস্ট শুরু করুন';
+        return;
+      }
     }
 
     btn.disabled = false;
@@ -795,11 +1027,11 @@ Rules:
     const panel = $('cbtResultPanel');
     panel.classList.remove('hidden');
 
-    let correct = 0, wrong = 0, unattempted = 0;
+    let correct = 0, wrong = 0;
     cbt.questions.forEach((q, idx) => {
       const ans = cbt.answers[idx];
       if (!ans) {
-        unattempted += 1;
+        return;
       } else if (ans === q.correct_option) {
         correct += 1;
         recordAnswerStat(q, true);
@@ -817,7 +1049,7 @@ Rules:
       const ans = cbt.answers[idx];
       const isRight = ans === q.correct_option;
       const badge = !ans
-        ? '<span class="text-slate-500 font-bold">উত্তর দেওয়া হয়নি</span>'
+        ? '<span class="text-slate-500 font-bold">উত্তর দেওয়া হয়নি</span>'
         : isRight
           ? '<span class="text-emerald-600 font-bold">সঠিক (+2)</span>'
           : `<span class="text-rose-600 font-bold">ভুল (আপনার উত্তর: ${ans})</span>`;
@@ -885,7 +1117,7 @@ Rules:
         <div class="space-y-1">
           <div class="flex justify-between text-xs">
             <span class="font-semibold">Unit ${unit.number}: ${escapeHtml(unit.title_bn)}</span>
-            <span class="text-slate-500">${att > 0 ? `${pct}% (${cor}/${att})` : 'অভ্যাস হয়নি'}</span>
+            <span class="text-slate-500">${att > 0 ? `${pct}% (${cor}/${att})` : 'অভ্যাস হয়নি'}</span>
           </div>
           <div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
             <div class="h-full rounded-full ${barColor} transition-all duration-300" style="width: ${att > 0 ? Math.max(pct, 6) : 0}%"></div>
@@ -894,6 +1126,7 @@ Rules:
       `;
     });
   }
+
   // ==================== PDF / PRINT ENGINE ====================
   function triggerCleanPrint(documentTitle, innerHtml) {
     const printArea = $('printArea');
@@ -1123,7 +1356,6 @@ Rules:
     $('btnPrintNotes')?.addEventListener('click', printDeepStudyNotes);
     $('btnPrintBookmarks')?.addEventListener('click', printBookmarkedMcqs);
 
-
     $('syllabusSearch').addEventListener('input', (e) => renderSyllabusTree(e.target.value));
 
     $('btnToggleSidebar').addEventListener('click', () => {
@@ -1147,19 +1379,36 @@ Rules:
     $('btnOpenSettings').addEventListener('click', openSettingsModal);
     $('btnCloseSettings').addEventListener('click', closeSettingsModal);
     $('btnSaveSettings').addEventListener('click', () => {
-      state.apiKey = $('inputApiKey').value.trim();
+      const newKey = $('inputApiKey').value.trim();
+      const keyChanged = newKey !== state.apiKey;
+
+      state.apiKey = newKey;
       state.model = $('selectAiModel').value;
+
+      // নতুন API Key বসালে পুরনো কোটা ব্লক লিস্ট রিসেট করে দেওয়া হচ্ছে
+      if (keyChanged) {
+        resetQuotaShield();
+      }
+
       saveState();
       closeSettingsModal();
-      showToast('API সেটিংস সংরক্ষিত হয়েছে!');
+      const keyCount = getApiKeysList().length;
+      showToast(
+        keyCount > 1
+          ? `API সেটিংস সংরক্ষিত! (${keyCount}টি Key অটো-রোটেশনে সক্রিয়)`
+          : 'API সেটিংস সংরক্ষিত হয়েছে!'
+      );
     });
 
-    $('btnResetProgress').addEventListener('click', () => {
-      if (!confirm('আপনি কি সত্যিই সমস্ত স্কোর, বুকমার্ক ও ক্যাশ নোটস মুছে ফেলতে চান?')) return;
+    $('btnResetProgress').addEventListener('click', (e) => {
+      if (!isDoubleClickConfirmed(e.currentTarget, '⚠ সমস্ত স্কোর, বুকমার্ক ও নোটস মুছতে ৪ সেকেন্ডের মধ্যে আবার ক্লিক করুন।')) {
+        return;
+      }
       const keepKey = state.apiKey;
       localStorage.removeItem(STORAGE_KEY);
-      location.reload();
+      resetQuotaShield();
       if (keepKey) localStorage.setItem(STORAGE_KEY, JSON.stringify({ apiKey: keepKey }));
+      location.reload();
     });
 
     $('btnQuickNotes').addEventListener('click', () => { switchTab('study'); generateDeepNotes(false); });
@@ -1172,8 +1421,11 @@ Rules:
 
     // CBT Controls
     $('btnStartCbt').addEventListener('click', startCbtExam);
-    $('btnSubmitCbt').addEventListener('click', () => {
-      if (confirm('আপনি কি পরীক্ষা জমা দিতে চান?')) submitCbtExam();
+    $('btnSubmitCbt').addEventListener('click', (e) => {
+      if (!isDoubleClickConfirmed(e.currentTarget, 'পরীক্ষা জমা দিতে নিশ্চিত হলে আবার ক্লিক করুন।')) {
+        return;
+      }
+      submitCbtExam();
     });
     $('btnCbtClear').addEventListener('click', () => {
       delete cbt.answers[cbt.currentIndex];
@@ -1204,5 +1456,3 @@ Rules:
 
   document.addEventListener('DOMContentLoaded', init);
 })();
-
-
