@@ -16,7 +16,9 @@
   let quotaShield = {
     blockedMap: {},       // { "keyIdx::modelName": unblockTimestampMs }
     lastCallAt: 0,        // দ্রুত ডাবল-ক্লিক ঠেকানোর টাইমস্ট্যাম্প
-    cooldownMs: 2500      // ২.৫ সেকেন্ড ন্যূনতম কুলডাউন
+    cooldownMs: 2500,     // ২.৫ সেকেন্ড ন্যূনতম কুলডাউন
+    isBusy: false,        // একসাথে একাধিক রিকোয়েস্ট গিয়ে কোটা নষ্ট হওয়া আটকায়
+    lastUsedModel: ''     // সর্বশেষ সফল মডেল ট্র্যাক করে
   };
 
   // Interface Localization (Bengali / Sanskrit)
@@ -351,6 +353,11 @@
       throw new Error('অটোমেশনের জন্য অনুগ্রহ করে সেটিংসে আপনার ফ্রি Gemini API Key বসান।');
     }
 
+    // ০. আগের কোনো AI রিকোয়েস্ট চালু থাকলে নতুন কল আটকে কোটা বাঁচানো
+    if (quotaShield.isBusy) {
+      throw new Error('আগের AI রিকোয়েস্টটি এখনো চলছে। অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন।');
+    }
+
     // ১. কুলডাউন চেক (ভুল করে পরপর একাধিক ক্লিক করে কোটা নষ্ট হওয়া আটকায়)
     const elapsed = Date.now() - quotaShield.lastCallAt;
     if (elapsed < quotaShield.cooldownMs) {
@@ -358,6 +365,7 @@
       throw new Error(`কোটা সুরক্ষার জন্য ${waitSec} সেকেন্ড অপেক্ষা করে আবার ক্লিক করুন।`);
     }
     quotaShield.lastCallAt = Date.now();
+    quotaShield.isBusy = true;
 
     const candidateModels = getOrderedModelList();
     const now = Date.now();
@@ -373,116 +381,117 @@
       }
     };
 
-    // ২. প্রতিটি মডেল ও প্রতিটি API Key পর্যায়ক্রমে চেষ্টা করা (অটোমেটিক ফলব্যাক)
-    for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
-      const modelName = candidateModels[mIdx];
+    try {
+      // ২. প্রতিটি মডেল ও প্রতিটি API Key পর্যায়ক্রমে চেষ্টা করা (অটোমেটিক ফলব্যাক)
+      for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+        const modelName = candidateModels[mIdx];
 
-      for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
-        const key = apiKeys[kIdx];
-        const blockKey = `${kIdx}::${modelName}`;
+        for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+          const key = apiKeys[kIdx];
+          const blockKey = `${kIdx}::${modelName}`;
 
-        // এই (Key + Model) আগে থেকেই 429 ব্লকে থাকলে অযথা রিকোয়েস্ট না পাঠিয়ে স্কিপ করবে
-        const blockedUntil = quotaShield.blockedMap[blockKey] || 0;
-        if (blockedUntil > now) {
-          sawQuotaError = true;
-          const remSec = Math.ceil((blockedUntil - now) / 1000);
-          if (remSec < shortestWaitSec) shortestWaitSec = remSec;
-          continue;
-        }
+          // এই (Key + Model) আগে থেকেই 429 ব্লকে থাকলে অযথা রিকোয়েস্ট না পাঠিয়ে স্কিপ করবে
+          const blockedUntil = quotaShield.blockedMap[blockKey] || 0;
+          if (blockedUntil > now) {
+            sawQuotaError = true;
+            const remSec = Math.ceil((blockedUntil - now) / 1000);
+            if (remSec < shortestWaitSec) shortestWaitSec = remSec;
+            continue;
+          }
 
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
 
-        try {
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-          });
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body)
+            });
 
-          const data = await res.json().catch(() => ({}));
+            const data = await res.json().catch(() => ({}));
 
-          if (!res.ok) {
-            const rawMsg = data?.error?.message || `HTTP ${res.status}`;
-            const lowerMsg = rawMsg.toLowerCase();
+            if (!res.ok) {
+              const rawMsg = data?.error?.message || `HTTP ${res.status}`;
+              const lowerMsg = rawMsg.toLowerCase();
 
-            // 429 বা Quota Exceeded ত্রুটি শনাক্তকরণ
-            const isQuotaError =
-              res.status === 429 ||
-              lowerMsg.includes('quota') ||
-              lowerMsg.includes('rate-limit') ||
-              lowerMsg.includes('rate limit') ||
-              lowerMsg.includes('resource_exhausted');
+              // 429 বা Quota Exceeded ত্রুটি শনাক্তকরণ
+              const isQuotaError =
+                res.status === 429 ||
+                lowerMsg.includes('quota') ||
+                lowerMsg.includes('rate-limit') ||
+                lowerMsg.includes('rate limit') ||
+                lowerMsg.includes('resource_exhausted');
 
-            if (isQuotaError) {
-              sawQuotaError = true;
-              const retrySec = parseRetrySeconds(rawMsg);
-              if (retrySec < shortestWaitSec) shortestWaitSec = retrySec;
+              if (isQuotaError) {
+                sawQuotaError = true;
+                const retrySec = parseRetrySeconds(rawMsg);
+                if (retrySec < shortestWaitSec) shortestWaitSec = retrySec;
 
-              // এই মডেলটিকে নির্দিষ্ট সময়ের জন্য ব্লক লিস্টে সংরক্ষণ করা
-              quotaShield.blockedMap[blockKey] = Date.now() + (retrySec * 1000);
-              saveQuotaShield();
+                // এই মডেলটিকে নির্দিষ্ট সময়ের জন্য ব্লক লিস্টে সংরক্ষণ করা
+                quotaShield.blockedMap[blockKey] = Date.now() + (retrySec * 1000);
+                saveQuotaShield();
 
-              console.warn(`[QuotaShield] ${modelName} (Key #${kIdx + 1}) এর কোটা শেষ। পরের অপশনে সুইচ হচ্ছে...`);
-              continue; // পরবর্তী Key বা ফলব্যাক মডেলে যাবে
-            }
+                console.warn(`[QuotaShield] ${modelName} (Key #${kIdx + 1}) এর কোটা শেষ। পরের অপশনে সুইচ হচ্ছে...`);
+                continue; // পরবর্তী Key বা ফলব্যাক মডেলে যাবে
+              }
 
-            // মডেলটি খুঁজে না পাওয়া গেলে বা বন্ধ হয়ে গেলে (404 / 400 model not found) পরের মডেলে সুইচ করবে
-            if (res.status === 404 || lowerMsg.includes('not found') || lowerMsg.includes('not supported')) {
-              console.warn(`[QuotaShield] ${modelName} পাওয়া যায়নি, পরের মডেলে সুইচ হচ্ছে...`);
-              break; // এই মডেলের বাকি Key বাদ দিয়ে পরের মডেলে যাবে
-            }
+              // মডেলটি খুঁজে না পাওয়া গেলে বা বন্ধ হয়ে গেলে (404 / 400 model not found) পরের মডেলে সুইচ করবে
+              if (res.status === 404 || lowerMsg.includes('not found') || lowerMsg.includes('not supported')) {
+                console.warn(`[QuotaShield] ${modelName} পাওয়া যায়নি, পরের মডেলে সুইচ হচ্ছে...`);
+                break; // এই মডেলের বাকি Key বাদ দিয়ে পরের মডেলে যাবে
+              }
 
-            // API Key ভুল হলে (400/403 API key invalid)
-            if (res.status === 403 || lowerMsg.includes('api key not valid')) {
-              lastNonQuotaError = 'আপনার দেওয়া API Key-টি সঠিক নয়। অনুগ্রহ করে সেটিংস যাচাই করুন।';
+              // API Key ভুল হলে (400/403 API key invalid)
+              if (res.status === 403 || lowerMsg.includes('api key not valid')) {
+                lastNonQuotaError = 'আপনার দেওয়া API Key-টি সঠিক নয়। অনুগ্রহ করে সেটিংস যাচাই করুন।';
+                continue;
+              }
+
+              lastNonQuotaError = `Gemini API ত্রুটি: ${rawMsg}`;
               continue;
             }
 
-            lastNonQuotaError = `Gemini API ত্রুটি: ${rawMsg}`;
-            continue;
+            // সফল উত্তর প্রক্রিয়াকরণ
+            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!rawText) {
+              lastNonQuotaError = 'AI থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।';
+              continue;
+            }
+
+            quotaShield.lastUsedModel = modelName;
+
+            if (!expectJson) return rawText;
+
+            // JSON মার্কডাউন ফেন্স নিরাপদভাবে পরিষ্কার করে পার্স করা
+            const cleaned = rawText
+              .replace(/^```json\s*/i, '')
+              .replace(/^```\s*/i, '')
+              .replace(/```\s*$/i, '')
+              .trim();
+            return JSON.parse(cleaned);
+
+          } catch (networkOrParseErr) {
+            // JSON পার্সিং বা নেটওয়ার্ক এরর হলে পরের মডেলে চেষ্টা করার সুযোগ দেওয়া
+            console.warn(`[QuotaShield] ${modelName} ব্যর্থ:`, networkOrParseErr);
+            lastNonQuotaError = networkOrParseErr.message || 'নেটওয়ার্ক সংযোগে সমস্যা হয়েছে।';
           }
-
-          // সফল উত্তর প্রক্রিয়াকরণ
-          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!rawText) {
-            lastNonQuotaError = 'AI থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।';
-            continue;
-          }
-
-          // যদি ফলব্যাক মডেল ব্যবহার করে সফল হয়, তবে ব্যবহারকারীকে জানানো
-          if (modelName !== state.model) {
-            showToast(`⚡ মূল মডেলের কোটা শেষ থাকায় স্বয়ংক্রিয়ভাবে ${modelName} থেকে উত্তর আনা হয়েছে!`, 4200);
-          }
-
-          if (!expectJson) return rawText;
-
-          // JSON মার্কডাউন ফেন্স নিরাপদভাবে পরিষ্কার করে পার্স করা
-          const cleaned = rawText
-            .replace(/^```json\s*/i, '')
-            .replace(/^```\s*/i, '')
-            .replace(/```\s*$/i, '')
-            .trim();
-          return JSON.parse(cleaned);
-
-        } catch (networkOrParseErr) {
-          // JSON পার্সিং বা নেটওয়ার্ক এরর হলে পরের মডেলে চেষ্টা করার সুযোগ দেওয়া
-          console.warn(`[QuotaShield] ${modelName} ব্যর্থ:`, networkOrParseErr);
-          lastNonQuotaError = networkOrParseErr.message || 'নেটওয়ার্ক সংযোগে সমস্যা হয়েছে।';
         }
       }
-    }
 
-    // ৩. সব ফলব্যাক মডেল ও API Key-এর কোটা পূর্ণ হয়ে গেলে পরিষ্কার বাংলা বার্তা দেখানো
-    if (sawQuotaError) {
-      const waitText = Number.isFinite(shortestWaitSec)
-        ? formatBengaliDuration(shortestWaitSec)
-        : 'কিছু সময়';
-      throw new Error(
-        `⏳ আজকের ফ্রি API কোটা পূর্ণ হয়েছে (সব ফলব্যাক মডেল চেষ্টা করা হয়েছে)। অনুগ্রহ করে ${waitText} পর আবার চেষ্টা করুন, অথবা API সেটিংসে নতুন (বা কমা দিয়ে একাধিক) API Key যোগ করুন।`
-      );
-    }
+      // ৩. সব ফলব্যাক মডেল ও API Key-এর কোটা পূর্ণ হয়ে গেলে পরিষ্কার বাংলা বার্তা দেখানো
+      if (sawQuotaError) {
+        const waitText = Number.isFinite(shortestWaitSec)
+          ? formatBengaliDuration(shortestWaitSec)
+          : 'কিছু সময়';
+        throw new Error(
+          `⏳ আজকের ফ্রি API কোটা পূর্ণ হয়েছে (সব ফলব্যাক মডেল চেষ্টা করা হয়েছে)। অনুগ্রহ করে ${waitText} পর আবার চেষ্টা করুন, অথবা API সেটিংসে নতুন (বা কমা দিয়ে একাধিক) API Key যোগ করুন।`
+        );
+      }
 
-    throw new Error(lastNonQuotaError || 'Gemini API থেকে উত্তর আনতে সমস্যা হয়েছে। ইন্টারনেট ও API Key যাচাই করুন।');
+      throw new Error(lastNonQuotaError || 'Gemini API থেকে উত্তর আনতে সমস্যা হয়েছে। ইন্টারনেট ও API Key যাচাই করুন।');
+    } finally {
+      quotaShield.isBusy = false;
+    }
   }
 
   // ==================== DEEP STUDY MODULE ====================
@@ -575,8 +584,10 @@
   async function generateDeepNotes(forceRefresh = false) {
     const { unit, subunit } = getActiveUnitAndSubunit();
     if (!unit || !subunit) return;
-    if (!forceRefresh && state.notesCache[subunit.id]) {
+    // আগে থেকে ক্যাশ অথবা syllabus.json-এর starter_notes থাকলে অযথা API কোটা খরচ না করা
+    if (!forceRefresh && (state.notesCache[subunit.id] || syllabusData?.starter_notes?.[subunit.id])) {
       renderStudyNotes();
+      showToast('এই উপবিভাগের নোটস আগে থেকেই সংরক্ষিত আছে (API কোটা বাঁচানো হয়েছে)।', 3200);
       return;
     }
 
@@ -610,7 +621,13 @@ Include 4-5 key_quotes and 4-6 comparative_table rows. Never fabricate textual c
       state.notesCache[subunit.id] = result;
       saveState();
       renderStudyNotes();
-      showToast('গভীর পাঠ সফলভাবে তৈরি ও সংরক্ষিত হয়েছে!');
+      const viaFallback = quotaShield.lastUsedModel && quotaShield.lastUsedModel !== state.model;
+      showToast(
+        viaFallback
+          ? `⚡ ফলব্যাক মডেল (${quotaShield.lastUsedModel}) দিয়ে গভীর পাঠ তৈরি ও সংরক্ষিত হয়েছে!`
+          : 'গভীর পাঠ সফলভাবে তৈরি ও সংরক্ষিত হয়েছে!',
+        4200
+      );
     } catch (err) {
       showToast(err.message, 6000);
       renderStudyNotes();
@@ -836,7 +853,13 @@ Rules:
       saveState();
       $('chkBookmarkedOnly').checked = false;
       renderMcqFeed();
-      showToast(`${fresh.length}টি নতুন কঠিনতম প্রশ্ন তৈরি হয়েছে!`);
+      const viaFallback = quotaShield.lastUsedModel && quotaShield.lastUsedModel !== state.model;
+      showToast(
+        viaFallback
+          ? `⚡ ফলব্যাক মডেল (${quotaShield.lastUsedModel}) দিয়ে ${fresh.length}টি নতুন প্রশ্ন তৈরি হয়েছে!`
+          : `${fresh.length}টি নতুন কঠিনতম প্রশ্ন তৈরি হয়েছে!`,
+        4200
+      );
     } catch (err) {
       showToast(err.message, 6000);
       renderMcqFeed();
@@ -874,6 +897,20 @@ Rules:
   }
 
   // ==================== NTA CBT SIMULATOR ====================
+  function buildOfflineCbtPool(scope, unit, count) {
+    const seen = new Set();
+    const combined = [...state.generatedMcqs, ...(syllabusData?.starter_mcqs || [])].filter((q) => {
+      if (!q || !q.id || seen.has(q.id)) return false;
+      seen.add(q.id);
+      return true;
+    });
+    const scoped = (scope === 'current_unit' && unit)
+      ? combined.filter((q) => q.unit_id === unit.id)
+      : combined;
+    const pool = scoped.length > 0 ? scoped : combined;
+    return pool.slice(0, count).map((q) => ({ ...q, userSelected: null }));
+  }
+
   async function startCbtExam() {
     const scope = $('cbtScope').value;
     const count = parseInt($('cbtLength').value, 10) || 10;
@@ -899,15 +936,16 @@ Rules:
           customFocus
         });
       } else {
-        // Offline fallback using starter questions
-        examQuestions = (syllabusData?.starter_mcqs || []).map((q) => ({ ...q, userSelected: null }));
-        showToast('API Key না থাকায় অফলাইন স্টার্টার মক টেস্ট চালু হয়েছে।', 4000);
+        // Offline fallback using saved + starter questions
+        examQuestions = buildOfflineCbtPool(scope, unit, count);
+        showToast('API Key না থাকায় সংরক্ষিত অফলাইন প্রশ্নপত্র দিয়ে মক টেস্ট চালু হয়েছে।', 4000);
       }
     } catch (err) {
-      // কোটা শেষ হলে অফলাইন স্টার্টার প্রশ্ন দিয়ে পরীক্ষা চালানোর সুযোগ
-      if (syllabusData?.starter_mcqs?.length) {
-        examQuestions = syllabusData.starter_mcqs.map((q) => ({ ...q, userSelected: null }));
-        showToast(`${err.message} — তাই আপাতত অফলাইন প্রশ্নপত্র চালু করা হয়েছে।`, 6500);
+      // কোটা শেষ হলে সংরক্ষিত + স্টার্টার প্রশ্ন দিয়ে অফলাইন পরীক্ষা চালানোর সুযোগ
+      const offlinePool = buildOfflineCbtPool(scope, unit, count);
+      if (offlinePool.length > 0) {
+        examQuestions = offlinePool;
+        showToast(`${err.message} — তাই সংরক্ষিত ${offlinePool.length}টি অফলাইন প্রশ্ন দিয়ে মক টেস্ট চালু করা হয়েছে।`, 6500);
       } else {
         showToast(err.message, 6000);
         btn.disabled = false;
